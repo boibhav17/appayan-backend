@@ -2,6 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const { createClient } = require('@supabase/supabase-js');
+const { sendBookingEnquiryNotification } = require('./services/emailService');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -123,6 +124,19 @@ app.post('/api/enquiries', async (req, res) => {
         message: 'Something went wrong. Please call us directly at +91 82502 11126.',
       });
     }
+
+    // Trigger email notification (non-blocking so API response returns fast)
+    sendBookingEnquiryNotification({
+      name: trimmedName,
+      phone: trimmedPhone,
+      email: trimmedEmail,
+      check_in: checkIn,
+      check_out: checkOut,
+      room_type: roomType,
+      message: trimmedMessage,
+    }).catch((emailErr) => {
+      console.error('[submitEnquiry] Async email error:', emailErr);
+    });
 
     res.json({
       success: true,

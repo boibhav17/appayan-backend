@@ -7,10 +7,13 @@ const { sendBookingEnquiryNotification } = require('./services/emailService');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Enable CORS for frontend requests
-// Allow local development ports (e.g. 3000, 3001) or production domain if configured
+// Enable CORS for frontend requests (supports comma-separated ALLOWED_ORIGIN or '*')
+const allowedOrigins = process.env.ALLOWED_ORIGIN
+  ? process.env.ALLOWED_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean)
+  : null;
+
 app.use(cors({
-  origin: '*', // We can restrict this in production if needed, but '*' or specific dev URLs work great
+  origin: allowedOrigins && allowedOrigins.length > 0 ? allowedOrigins : '*',
 }));
 
 app.use(express.json());
@@ -27,8 +30,12 @@ if (!supabaseUrl || !supabaseAnonKey) {
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 /**
- * Health Check Endpoint
+ * Root / Health Check Endpoints
  */
+app.get('/', (req, res) => {
+  res.json({ service: 'appayan-backend', status: 'ok' });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date() });
 });

@@ -54,17 +54,44 @@ function formatDate(dateStr) {
 }
 
 /**
+ * Send email over HTTPS via Resend API when RESEND_API_KEY is configured.
+ * Useful on Render Free tier where outbound SMTP ports (25, 465, 587) are blocked.
+ */
+async function sendViaResend({ to, subject, html }) {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  if (!apiKey) return null;
+
+  const from = process.env.RESEND_FROM?.trim() || 'Appayan Guest House <onboarding@resend.dev>';
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ from, to: [to], subject, html }),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`Resend API error (${response.status}): ${errorBody}`);
+  }
+
+  return response.json();
+}
+
+/**
  * Send booking enquiry email notification to admin & guest confirmation
  */
 async function sendBookingEnquiryNotification(enquiry) {
-  const transporter = createTransporter();
+  const { name, phone, email, check_in, check_out, room_type, message } = enquiry;
+  const hasResend = Boolean(process.env.RESEND_API_KEY?.trim());
+  const transporter = hasResend ? null : createTransporter();
 
-  if (!transporter) {
-    console.warn('[emailService] SMTP_USER or SMTP_PASS not properly configured in .env. Skipping email dispatch.');
-    return { success: false, reason: 'SMTP credentials not configured' };
+  if (!hasResend && !transporter) {
+    console.warn('[emailService] Neither RESEND_API_KEY nor SMTP credentials are configured. Skipping email dispatch.');
+    return { success: false, reason: 'Email transport not configured' };
   }
 
-  const { name, phone, email, check_in, check_out, room_type, message } = enquiry;
   const adminEmail = process.env.ADMIN_EMAIL || process.env.SMTP_USER;
   const checkInFormatted = formatDate(check_in);
   const checkOutFormatted = formatDate(check_out);
@@ -219,11 +246,19 @@ async function sendBookingEnquiryNotification(enquiry) {
       return { success: true, reason: 'No guest email provided' };
     }
 
+    const subject = `Booking Enquiry Confirmation - Appayan Guest House`;
+
+    if (hasResend) {
+      const resendResult = await sendViaResend({ to: email, subject, html: guestHtml });
+      console.log(`[emailService] Email sent via Resend to form submitter (${email}):`, resendResult?.id);
+      return { success: true };
+    }
+
     // Send email ONLY to the person who fills out the form
     const mailOptions = {
       from: `"Appayan Guest House" <${process.env.SMTP_USER}>`,
       to: email,
-      subject: `Booking Enquiry Confirmation - Appayan Guest House`,
+      subject,
       html: guestHtml,
     };
 
